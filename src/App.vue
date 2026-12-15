@@ -21,7 +21,7 @@ const builderInitialStep = ref(1);
 
 const form = reactive({
   themeId: 'ivory-gold',
-  musicId: 'canon-ivory',
+  musicId: 'married-life',
   customMusicUrl: '',
   groomNick: 'Budi',
   brideNick: 'Ani',
