@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue';
 import DesignCatalogSection from './DesignCatalogSection.vue';
-import { WEDDING_MUSIC_TRACKS, WeddingMusicPlayer } from '../data/music';
+import { WEDDING_MUSIC_TRACKS, WeddingMusicPlayer, extractYoutubeId, getMusicTrack } from '../data/music';
 import { formatIndonesianDate, generateInvitationHtml } from '../utils/generator';
 import { publishDirectToGitHub, publishViaWorker } from '../utils/githubPublisher';
 
@@ -43,7 +43,8 @@ const VERSE_PRESETS = {
 };
 
 const currentStep = ref(props.initialStep || 1);
-const playingMusicId = ref(null);
+const previewYoutubeId = ref('');
+const previewTrackLabel = ref('');
 const customMusicApplied = ref(false);
 const slugTouched = ref(false);
 
@@ -104,7 +105,7 @@ function setStep(step) {
   currentStep.value = step;
   if (step !== 2) {
     WeddingMusicPlayer.stop();
-    playingMusicId.value = null;
+    previewYoutubeId.value = '';
   }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -118,18 +119,20 @@ function selectMusic(trackId) {
   props.form.musicId = trackId;
   if (trackId === 'none') {
     WeddingMusicPlayer.stop();
-    playingMusicId.value = null;
+    previewYoutubeId.value = '';
+    previewTrackLabel.value = '';
   }
 }
 
-function togglePlayMusic(trackId) {
-  props.form.musicId = trackId;
-  if (playingMusicId.value === trackId) {
-    WeddingMusicPlayer.stop();
-    playingMusicId.value = null;
+function togglePlayMusic(track) {
+  props.form.musicId = track.id;
+  WeddingMusicPlayer.stop();
+  if (previewYoutubeId.value === track.youtubeId) {
+    previewYoutubeId.value = '';
+    previewTrackLabel.value = '';
   } else {
-    WeddingMusicPlayer.play(trackId);
-    playingMusicId.value = trackId;
+    previewYoutubeId.value = track.youtubeId;
+    previewTrackLabel.value = `${track.title} — ${track.artist}`;
   }
 }
 
@@ -137,13 +140,23 @@ function applyCustomMusic() {
   const url = (props.form.customMusicUrl || '').trim();
   if (!url) return;
   props.form.musicId = 'custom';
-  WeddingMusicPlayer.play('custom', url);
-  playingMusicId.value = 'custom';
+  const ytId = extractYoutubeId(url);
+  if (ytId) {
+    WeddingMusicPlayer.stop();
+    previewYoutubeId.value = ytId;
+    previewTrackLabel.value = 'Lagu Kustom YouTube';
+  } else {
+    previewYoutubeId.value = '';
+    previewTrackLabel.value = '';
+    WeddingMusicPlayer.playMp3(url);
+  }
   customMusicApplied.value = true;
   setTimeout(() => {
     customMusicApplied.value = false;
   }, 2000);
 }
+
+const selectedTrackObj = computed(() => getMusicTrack(props.form.musicId));
 
 function applyVerse(key) {
   const preset = VERSE_PRESETS[key];
@@ -376,7 +389,26 @@ onUnmounted(() => {
       <div v-show="currentStep === 2" class="wizard-panel active">
         <div class="panel-intro">
           <h2>Langkah 2: Pilih Musik Latar Pernikahan</h2>
-          <p>Dengarkan preview melodi romantis bawaan (100% bebas hak cipta &amp; selalu aktif di GitHub Pages), atau masukkan tautan MP3 pilihanmu sendiri.</p>
+          <p>Pilih dari 5 lagu pernikahan ikonik lewat <strong>Embed Resmi YouTube</strong> (klik tombol ▶ untuk mendengarkan preview langsung), atau masukkan link YouTube / MP3 pilihanmu sendiri.</p>
+        </div>
+
+        <div v-if="previewYoutubeId" class="yt-preview-box">
+          <div class="yt-preview-head">
+            <div>
+              <span class="yt-pill">YouTube Official Embed</span>
+              <strong>{{ previewTrackLabel }}</strong>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" @click="previewYoutubeId = ''">Tutup Player ✕</button>
+          </div>
+          <div class="yt-iframe-wrap">
+            <iframe
+              :key="previewYoutubeId"
+              :src="`https://www.youtube.com/embed/${previewYoutubeId}?autoplay=1&rel=0`"
+              title="Preview Lagu Pernikahan"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowfullscreen
+            ></iframe>
+          </div>
         </div>
 
         <div class="music-list">
@@ -392,15 +424,16 @@ onUnmounted(() => {
                 v-if="track.id !== 'none'"
                 type="button"
                 class="music-play-btn"
-                :class="{ playing: playingMusicId === track.id }"
+                :class="{ playing: previewYoutubeId === track.youtubeId }"
                 :aria-label="`Putar ${track.title}`"
-                @click.stop="togglePlayMusic(track.id)"
+                @click.stop="togglePlayMusic(track)"
               >
-                {{ playingMusicId === track.id ? '■' : '▶' }}
+                {{ previewYoutubeId === track.youtubeId ? '■' : '▶' }}
               </button>
               <div v-else class="music-play-btn" style="opacity: 0.45; cursor: default">✕</div>
               <div>
                 <strong>{{ track.title }}</strong>
+                <span class="music-artist">{{ track.artist }}</span>
                 <span>{{ track.mood }}</span>
               </div>
             </div>
@@ -409,20 +442,22 @@ onUnmounted(() => {
         </div>
 
         <div class="custom-music-box">
-          <label class="field-label" for="customMusicUrl">Atau Gunakan Link Audio MP3 Sendiri (Opsional)</label>
+          <label class="field-label" for="customMusicUrl">Atau Gunakan Link YouTube / Audio MP3 Sendiri (Opsional)</label>
           <div class="custom-music-row">
             <input
               id="customMusicUrl"
               v-model="form.customMusicUrl"
               type="url"
               class="input"
-              placeholder="https://contoh.com/lagu-pernikahan.mp3"
+              placeholder="https://www.youtube.com/watch?v=... atau https://contoh.com/lagu.mp3"
             />
             <button type="button" class="btn btn-outline btn-sm" @click="applyCustomMusic">
               {{ customMusicApplied ? '✓ URL Dipakai' : 'Pakai URL Ini' }}
             </button>
           </div>
-          <small class="field-hint">Jika diisi dan dipilih, undangan akan memutar file audio MP3 dari URL tersebut saat tamu membuka undangan.</small>
+          <small class="field-hint">
+            Lagu aktif saat ini: <strong>{{ form.musicId === 'custom' ? 'Link Kustom' : `${selectedTrackObj.title} — ${selectedTrackObj.artist}` }}</strong>.
+          </small>
         </div>
 
         <div class="wizard-footer">
