@@ -1,5 +1,5 @@
-import { getWeddingTheme } from '../data/themes';
-import { WEDDING_MUSIC_TRACKS } from '../data/music';
+import { getWeddingTheme } from '../data/themes.js';
+import { WEDDING_MUSIC_TRACKS, extractYoutubeId } from '../data/music.js';
 
 function escHtml(str) {
   return String(str || '')
@@ -37,12 +37,27 @@ export function generateInvitationHtml(data, options = {}) {
   const brideImg = options.bridePath || data.bridePhoto;
   const galleryList = (options.galleryPaths || data.gallery || []).filter(Boolean);
 
+  const customYtId = data.musicId === 'custom' ? extractYoutubeId(data.customMusicUrl) : '';
+  const resolvedYoutubeId =
+    data.musicId === 'none'
+      ? ''
+      : data.musicId === 'custom'
+        ? customYtId
+        : track
+          ? track.youtubeId
+          : '2rn-vMbFglI';
+  const resolvedTitle =
+    data.musicId === 'custom'
+      ? 'Musik Pilihan Pengantin'
+      : track
+        ? `${track.title} — ${track.artist}`
+        : "Married Life — Michael Giacchino (Disney Pixar's UP)";
+
   const musicConfigJson = JSON.stringify({
-    id: data.musicId || 'canon-ivory',
-    customUrl: data.customMusicUrl || '',
-    bpm: track ? track.bpm : 66,
-    wave: track ? track.wave : 'triangle',
-    notes: track ? track.notes : []
+    id: data.musicId || 'married-life',
+    youtubeId: resolvedYoutubeId,
+    customMp3Url: data.musicId === 'custom' && !customYtId ? data.customMusicUrl || '' : '',
+    title: resolvedTitle
   }).replace(/<\/script>/gi, '<\\/script>');
 
   const rsvpConfigJson = JSON.stringify({
@@ -158,7 +173,15 @@ export function generateInvitationHtml(data, options = {}) {
     .inv-footer { padding: 3.5rem 1.5rem 5rem; text-align: center; border-top: 1px solid var(--border); }
     .inv-footer h2 { font-family: var(--font-display); font-size: 2.5rem; margin: 0.5rem 0; }
     .inv-footer p { color: var(--muted); font-size: 0.9rem; margin: 0; }
-    .music-fab { position: fixed; right: 20px; bottom: 20px; z-index: 80; width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); color: var(--accent); font-size: 1.2rem; box-shadow: 0 12px 28px rgba(0,0,0,0.2); cursor: pointer; display: grid; place-items: center; }
+    .music-dock { position: fixed; right: 18px; bottom: 18px; z-index: 80; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+    .yt-mini-panel { width: 280px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: 0 18px 42px rgba(0,0,0,0.28); transition: opacity 0.25s ease, transform 0.25s ease; }
+    .yt-mini-panel.compact { width: 1px; height: 1px; opacity: 0.01; pointer-events: none; position: absolute; right: 0; bottom: 0; }
+    .yt-mini-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 0.76rem; font-weight: 600; border-bottom: 1px solid var(--border); }
+    .yt-mini-head button { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 0.85rem; }
+    .yt-player-box { width: 280px; height: 158px; background: #000; }
+    .music-bar-row { display: flex; align-items: center; gap: 8px; }
+    .music-pill { display: inline-flex; align-items: center; gap: 8px; max-width: 220px; padding: 8px 13px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.76rem; font-weight: 600; box-shadow: 0 10px 26px rgba(0,0,0,0.16); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .music-fab { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); color: var(--accent); font-size: 1.2rem; box-shadow: 0 12px 28px rgba(0,0,0,0.2); cursor: pointer; display: grid; place-items: center; flex: none; }
     .music-fab.spinning { animation: spin 6s linear infinite; }
     @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
     .lightbox { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,0.88); display: none; place-items: center; padding: 1.5rem; }
@@ -280,7 +303,19 @@ export function generateInvitationHtml(data, options = {}) {
     <h2>${escHtml(coupleTitle)}</h2>
     <p>Dibuat dengan Sakinah Digital (Vue 3) • GitHub Pages</p>
   </footer>
-  <button type="button" class="music-fab" id="musicFab" aria-label="Putar atau jeda musik">♪</button>
+  <div class="music-dock" id="musicDock">
+    <div class="yt-mini-panel compact" id="ytMiniPanel">
+      <div class="yt-mini-head">
+        <span id="ytTrackTitle">${escHtml(resolvedTitle)}</span>
+        <button type="button" id="ytHideBtn" aria-label="Sembunyikan player">✕</button>
+      </div>
+      <div class="yt-player-box"><div id="ytPlayerMount"></div></div>
+    </div>
+    <div class="music-bar-row">
+      <button type="button" class="music-pill" id="musicPill" title="Tampilkan / sembunyikan YouTube player">♪ ${escHtml(resolvedTitle)}</button>
+      <button type="button" class="music-fab" id="musicFab" aria-label="Putar atau jeda musik">♪</button>
+    </div>
+  </div>
   <div class="lightbox" id="lightbox"><img id="lightboxImg" src="" alt="Preview Foto" /></div>
   <script>
     (function () {
@@ -294,45 +329,103 @@ export function generateInvitationHtml(data, options = {}) {
         const nInput = document.getElementById('rsvpName');
         if (nInput) nInput.value = guest;
       }
-      let ac = null, timer = null, audioEl = null, playing = false, step = 0;
+
+      // Official YouTube IFrame Player API + MP3 fallback
+      const musicDock = document.getElementById('musicDock');
       const musicFab = document.getElementById('musicFab');
+      const musicPill = document.getElementById('musicPill');
+      const ytMiniPanel = document.getElementById('ytMiniPanel');
+      const ytHideBtn = document.getElementById('ytHideBtn');
+      let ytPlayer = null, ytReady = false, wantAutoPlay = false, audioEl = null, playing = false;
+
+      function setPlayingUi(isOn) {
+        playing = isOn;
+        if (musicFab) {
+          musicFab.classList.toggle('spinning', isOn);
+          musicFab.textContent = isOn ? '♫' : '♪';
+        }
+      }
+
+      if (MUSIC_CFG.id === 'none' || (!MUSIC_CFG.youtubeId && !MUSIC_CFG.customMp3Url)) {
+        if (musicDock) musicDock.style.display = 'none';
+      } else if (MUSIC_CFG.youtubeId) {
+        const tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        document.head.appendChild(tag);
+
+        window.onYouTubeIframeAPIReady = function () {
+          ytPlayer = new window.YT.Player('ytPlayerMount', {
+            width: '280',
+            height: '158',
+            videoId: MUSIC_CFG.youtubeId,
+            playerVars: {
+              autoplay: 0,
+              loop: 1,
+              playlist: MUSIC_CFG.youtubeId,
+              playsinline: 1,
+              rel: 0,
+              modestbranding: 1
+            },
+            events: {
+              onReady: function () {
+                ytReady = true;
+                if (wantAutoPlay) {
+                  try { ytPlayer.setVolume(75); ytPlayer.playVideo(); } catch (e) {}
+                }
+              },
+              onStateChange: function (ev) {
+                if (ev.data === 1) setPlayingUi(true);
+                else if (ev.data === 2 || ev.data === 0) setPlayingUi(false);
+              }
+            }
+          });
+        };
+      }
+
       function startMusic() {
-        if (MUSIC_CFG.id === 'none') { if (musicFab) musicFab.style.display = 'none'; return; }
-        if (playing) return;
-        playing = true;
-        if (musicFab) { musicFab.classList.add('spinning'); musicFab.textContent = '♫'; }
-        if (MUSIC_CFG.id === 'custom' && MUSIC_CFG.customUrl) {
-          audioEl = new Audio(MUSIC_CFG.customUrl); audioEl.loop = true; audioEl.volume = 0.65; audioEl.play().catch(function(){}); return;
+        if (MUSIC_CFG.id === 'none') return;
+        if (MUSIC_CFG.youtubeId) {
+          wantAutoPlay = true;
+          if (ytReady && ytPlayer) {
+            try { ytPlayer.setVolume(75); ytPlayer.playVideo(); setPlayingUi(true); } catch (e) {}
+          }
+          return;
         }
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC || !MUSIC_CFG.notes || !MUSIC_CFG.notes.length) return;
-        if (!ac) ac = new AC();
-        if (ac.state === 'suspended') ac.resume();
-        const ms = Math.round((60 / (MUSIC_CFG.bpm || 66)) * 1000);
-        function playTone(freq, dur, vol, wave) {
-          if (!freq || !ac) return;
-          const now = ac.currentTime, osc = ac.createOscillator(), flt = ac.createBiquadFilter(), g = ac.createGain();
-          osc.type = wave || 'sine'; osc.frequency.setValueAtTime(freq, now);
-          flt.type = 'lowpass'; flt.frequency.setValueAtTime(1400, now);
-          g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(vol, now + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-          osc.connect(flt); flt.connect(g); g.connect(ac.destination); osc.start(now); osc.stop(now + dur + 0.05);
+        if (MUSIC_CFG.customMp3Url) {
+          if (!audioEl) {
+            audioEl = new Audio(MUSIC_CFG.customMp3Url);
+            audioEl.loop = true;
+            audioEl.volume = 0.65;
+          }
+          audioEl.play().then(function () { setPlayingUi(true); }).catch(function () {});
         }
-        function tick() {
-          const pair = MUSIC_CFG.notes[step % MUSIC_CFG.notes.length];
-          playTone(pair[0], (ms / 1000) * 1.45, 0.085, MUSIC_CFG.wave);
-          if (pair[1]) playTone(pair[1], (ms / 1000) * 1.9, 0.05, 'sine');
-          step++;
-        }
-        tick(); timer = setInterval(tick, ms);
       }
+
       function stopMusic() {
-        playing = false;
-        if (timer) { clearInterval(timer); timer = null; }
-        if (audioEl) { audioEl.pause(); audioEl = null; }
-        if (musicFab) { musicFab.classList.remove('spinning'); musicFab.textContent = '♪'; }
+        wantAutoPlay = false;
+        if (MUSIC_CFG.youtubeId && ytReady && ytPlayer) {
+          try { ytPlayer.pauseVideo(); } catch (e) {}
+        }
+        if (audioEl) audioEl.pause();
+        setPlayingUi(false);
       }
-      if (MUSIC_CFG.id === 'none' && musicFab) musicFab.style.display = 'none';
-      else if (musicFab) musicFab.addEventListener('click', function () { if (playing) stopMusic(); else startMusic(); });
+
+      if (musicFab) {
+        musicFab.addEventListener('click', function () {
+          if (playing) stopMusic(); else startMusic();
+        });
+      }
+      if (musicPill && ytMiniPanel) {
+        musicPill.addEventListener('click', function () {
+          if (MUSIC_CFG.youtubeId) ytMiniPanel.classList.toggle('compact');
+          else if (playing) stopMusic(); else startMusic();
+        });
+      }
+      if (ytHideBtn && ytMiniPanel) {
+        ytHideBtn.addEventListener('click', function () {
+          ytMiniPanel.classList.add('compact');
+        });
+      }
       const openBtn = document.getElementById('openInviteBtn'), gate = document.getElementById('coverGate');
       if (openBtn && gate) openBtn.addEventListener('click', function () { gate.classList.add('opened'); document.body.classList.remove('locked'); startMusic(); });
       const cdGrid = document.getElementById('countdownGrid');
