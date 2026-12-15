@@ -1,16 +1,7 @@
 /**
- * Cloudflare Worker — Public Auto-Push Proxy untuk Sakinah Digital
+ * Cloudflare Worker — Public Auto-Push Proxy untuk Sakinah Digital (Vue 3 + Vite)
  *
- * Deploy gratis di https://workers.cloudflare.com agar pengunjung publik
- * dapat klik "Submit" dan otomatis mem-push folder `<slug>/index.html` ke branch `master`
- * TANPA menaruh GitHub Token di kode frontend.
- *
- * Environment Variables (Secrets) di Cloudflare Worker:
- * - GITHUB_TOKEN  : Fine-Grained PAT (Contents: Read & Write untuk repo undangan-nikah)
- * - GITHUB_OWNER  : IRS-dev
- * - GITHUB_REPO   : undangan-nikah
- * - GITHUB_BRANCH : master
- * - ALLOWED_ORIGIN: https://irs-dev.github.io
+ * Mendukung path `public/<slug>/...` (untuk build Vite + GitHub Actions) maupun `<slug>/...`.
  */
 
 export default {
@@ -41,9 +32,12 @@ export default {
         });
       }
 
-      // Batasi path hanya di dalam folder slug agar aman
       for (const f of files) {
-        if (!f.path || !f.path.startsWith(`${slug}/`) || f.path.includes('..')) {
+        const allowed =
+          f.path &&
+          !f.path.includes('..') &&
+          (f.path.startsWith(`public/${slug}/`) || f.path.startsWith(`${slug}/`));
+        if (!allowed) {
           return new Response(JSON.stringify({ error: 'Path file tidak diizinkan.' }), {
             status: 403,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' }
