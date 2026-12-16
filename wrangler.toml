@@ -2,6 +2,7 @@ name = "undangan-nikah"
 main = "cloudflare-worker/worker.js"
 compatibility_date = "2026-01-01"
 workers_dev = true
+keep_vars = true
 
 [assets]
 directory = "./dist"
