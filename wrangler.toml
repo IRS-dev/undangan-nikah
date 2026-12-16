@@ -1,0 +1,14 @@
+name = "undangan-nikah"
+main = "cloudflare-worker/worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+[vars]
+GITHUB_OWNER = "IRS-dev"
+GITHUB_REPO = "undangan-nikah"
+GITHUB_BRANCH = "master"
+ALLOWED_ORIGIN = "https://irs-dev.github.io"
