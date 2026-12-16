@@ -48,13 +48,15 @@ const previewTrackLabel = ref('');
 const customMusicApplied = ref(false);
 const slugTouched = ref(false);
 
-const publishMode = ref('github-pat');
+const DEFAULT_WORKER_URL = 'https://undangan-nikah.irsyadalyahya5.workers.dev/api/publish';
+
+const publishMode = ref('worker');
 const ghOwner = ref('IRS-dev');
 const ghRepo = ref('undangan-nikah');
 const ghBranch = ref('master');
 const ghToken = ref(localStorage.getItem('sakinah_gh_token') || '');
 const rememberToken = ref(true);
-const workerEndpoint = ref('');
+const workerEndpoint = ref(DEFAULT_WORKER_URL);
 
 const isPublishing = ref(false);
 const publishStatus = ref({ type: '', text: '' });
@@ -791,22 +793,40 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="mode-tab"
+                :class="{ active: publishMode === 'worker' }"
+                @click="publishMode = 'worker'"
+              >
+                Cloudflare Worker (Otomatis Tanpa Token)
+              </button>
+              <button
+                type="button"
+                class="mode-tab"
                 :class="{ active: publishMode === 'github-pat' }"
                 @click="publishMode = 'github-pat'"
               >
                 Direct GitHub API (Token Lokal)
               </button>
-              <button
-                type="button"
-                class="mode-tab"
-                :class="{ active: publishMode === 'worker' }"
-                @click="publishMode = 'worker'"
-              >
-                Cloudflare Worker (Mode Publik)
-              </button>
             </div>
 
-            <div v-if="publishMode === 'github-pat'">
+            <div v-if="publishMode === 'worker'">
+              <div class="countdown-banner-info" style="margin-bottom: 1rem">
+                <span>⚡ Mode Otomatis Aktif (Tanpa Token)</span>
+                <strong>Terhubung ke Cloudflare Worker <code>undangan-nikah</code></strong>
+              </div>
+              <div class="field">
+                <label class="field-label" for="workerEndpoint">Cloudflare Worker Endpoint URL</label>
+                <input
+                  id="workerEndpoint"
+                  v-model="workerEndpoint"
+                  type="url"
+                  class="input"
+                  placeholder="https://undangan-nikah.irsyadalyahya5.workers.dev/api/publish"
+                />
+                <small class="field-hint">Langsung klik <strong>Submit &amp; Push ke Master</strong> — undangan akan otomatis di-commit ke branch <code>master</code> dan terbit di GitHub Pages tanpa perlu memasukkan token GitHub.</small>
+              </div>
+            </div>
+
+            <div v-else>
               <div class="form-grid-3">
                 <div class="field">
                   <label class="field-label" for="ghOwner">Username GitHub</label>
@@ -841,20 +861,6 @@ onUnmounted(() => {
                     Buat Fine-Grained Token di GitHub ↗
                   </a>
                 </div>
-              </div>
-            </div>
-
-            <div v-else>
-              <div class="field">
-                <label class="field-label" for="workerEndpoint">Cloudflare Worker Endpoint URL</label>
-                <input
-                  id="workerEndpoint"
-                  v-model="workerEndpoint"
-                  type="url"
-                  class="input"
-                  placeholder="https://undangan-publisher.akun-kamu.workers.dev/publish"
-                />
-                <small class="field-hint">Deploy file <code>cloudflare-worker/worker.js</code> gratis di Cloudflare Workers agar pengunjung publik bisa auto-push tanpa token.</small>
               </div>
             </div>
 
